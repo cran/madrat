@@ -18,7 +18,9 @@ calcOutput(
   try = FALSE,
   regionmapping = NULL,
   writeArgs = NULL,
-  ...
+  temporalmapping = NULL,
+  ...,
+  outputStatistics = NULL
 )
 }
 \arguments{
@@ -62,8 +64,18 @@ overwrite the global setting just for this calculation.}
 \item{writeArgs}{a list of additional, named arguments to be supplied to
 the corresponding write function}
 
+\item{temporalmapping}{to aggregate yearly values in the produced magpie object to period values.
+A data frame consisting of the columns 'period', 'year' and 'weight'.
+Years in the magpie object will be mapped from years to periods as indicated in \code{temporalmapping} by
+calculating the weighted average using the 'weight' column. Requires magpie object to have exactly
+one temporal sub-dimension.}
+
 \item{...}{Additional settings directly forwarded to the corresponding
 calculation function}
+
+\item{outputStatistics}{a single name of a statistic function ("summary", "sum", or "count") or a
+vector of such names that denote which statistics should be computed on the data before aggregation.
+Disabled by default.}
 }
 \value{
 magpie object with the requested output data either on country or on
@@ -124,18 +136,25 @@ or not. Default setting is TRUE. This can be for instance useful, if the calcula
 the corresponding file sizes are huge. Or if the caching for the given data type does not support storage
 in RDS format. CAUTION: Deactivating caching for a data set which should be part of a PUC file
 will corrupt the PUC file. Use with care.
+\item \bold{clean_magpie} (optional) boolean, if set to FALSE magclass::clean_magpie will not be run on the result
 }
 }
 \examples{
 \dontrun{
-
 a <- calcOutput(type = "TauTotal")
 }
 
 }
 \seealso{
 \code{\link{setConfig}}, \code{\link{calcTauTotal}},
+
+Other core workflow:
+\code{\link[=downloadSource]{downloadSource()}},
+\code{\link[=readSource]{readSource()}},
+\code{\link[=retrieveData]{retrieveData()}},
+\code{\link[=returnCalcOutput]{returnCalcOutput()}}
 }
 \author{
-Jan Philipp Dietrich
+Jan Philipp Dietrich, Patrick Rein
 }
+\concept{core workflow}

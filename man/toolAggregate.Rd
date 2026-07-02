@@ -26,17 +26,16 @@ toolAggregate(
 supported by \code{\link{toolGetMapping}} (currently csv, rds or rda).
 A mapping object consists of any number of columns, where one column contains
 all the elements in x. These elements are mapped to the corresponding values
-in another column, as described below (see parameter 'from').
+in another column, as described below (see parameters 'from' and 'to').
 It is possible to not set \code{rel} as long as \code{to} is set and \code{dim}
 is chosen appropriately. In that case the relation mapping is extracted from
 the dimnames of the corresponding dimension, e.g. if your data contains a
 spatial subdimension "country" you can aggregate to countries via
 \code{toolAggregate(x, to = "country", dim = 1)}.}
 
-\item{weight}{magclass object containing weights which should be considered
-for a weighted aggregation. The provided weight should only contain positive
-values, but does not need to be normalized (any positive number>=0 is allowed).
-Please see the "details" section below for more information.}
+\item{weight}{magclass object containing weights to be used for a weighted
+(dis)aggregation. The provided weight does not need to be normalized, any
+number >= 0 is allowed. See "details" section below.}
 
 \item{from}{Name of source column to be used in rel if it is a
 mapping (if not set the first column matching the data will be used).}
@@ -47,6 +46,8 @@ If column \code{from} is the last column, the column before \code{from is
 used}). If data should be aggregated based on more than one column these
 columns can be specified via "+", e.g. "region+global" if the data should
 be aggregated to column regional as well as column global.
+In the to column, empty values (in the form of "") will not be included in
+the aggregated data (but used as normal aggregation targets).
 If \code{rel} is missing \code{to} refers to the aggregation target dimension name.}
 
 \item{dim}{Specifying the dimension of the magclass object that should be
@@ -75,7 +76,8 @@ will lead to summation.}
 0 = warning, 1 = note, 2 = additional information, >2 = no message}
 
 \item{zeroWeight}{Describes how a weight sum of 0 for a category/aggregation target should be treated.
-"allow" accepts it and returns 0 (dangerous), "setNA" returns NA, "warn" throws a warning, "stop" throws an error.}
+"allow" accepts it and returns 0 (dangerous), "setNA" returns NA, "warn" throws a warning, "stop" throws an error,
+"fix" will set zero weights to 10^-30 only where needed, see \code{\link{toolFixWeight}}.}
 }
 \value{
 the aggregated data in magclass format
@@ -121,7 +123,11 @@ toolAggregate(p, mapping, to = "region+global")
 }
 \seealso{
 \code{\link{calcOutput}}
+
+Other aggregation:
+\code{\link[=pucAggregate]{pucAggregate()}}
 }
 \author{
-Jan Philipp Dietrich, Ulrich Kreidenweis
+Jan Philipp Dietrich, Ulrich Kreidenweis, Pascal Sauer
 }
+\concept{aggregation}

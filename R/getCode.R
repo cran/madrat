@@ -5,11 +5,12 @@
 #' @param packages A character vector with packages for which the available Sources/Calculations should be returned
 #' @param globalenv Boolean deciding whether sources/calculations in the global environment should be included or not
 #' @return A named vector with condensed function code
-#' @importFrom stringi stri_split stri_extract
+#'
+#' @importFrom stringi stri_extract stri_extract_all
 #' @importFrom withr local_locale
 #' @author Jan Philipp Dietrich
 #' @seealso \code{\link{getMadratGraph}}
-
+#' @keywords internal
 getCode <- function(packages = installedMadratUniverse(), globalenv = getConfig("globalenv")) {
   # LC_CTYPE changes how \uFC is deparsed (ü vs <U+00FC>), but we want locale independent results
   withr::local_locale(c(LC_CTYPE = "C"))
@@ -46,8 +47,9 @@ getCode <- function(packages = installedMadratUniverse(), globalenv = getConfig(
 
 
   .getMappingFiles <- function(code) {
-    # remove "toolGetMapping", "toolConvertMapping", "toolAggregate" and all full* functions from the code
-    code <- code[!(names(code) %in% paste0("madrat:::", c("toolGetMapping", "toolConvertMapping", "toolAggregate"))) &
+    # remove specific madrat functions and all full* functions from the code
+    code <- code[!(names(code) %in% paste0("madrat:::",
+                                           c("toolGetMapping", "toolConvertMapping", "toolGetAggregationMatrix"))) &
                    !grepl("::full", names(code))]
     getMappings <- stri_extract_all(code, regex = "toolGetMapping\\(([^()]*|[^(]*\\([^)]*\\)[^)]*)\\)",
                                     omit_no_match = TRUE)
@@ -79,7 +81,7 @@ getCode <- function(packages = installedMadratUniverse(), globalenv = getConfig(
   }
 
   attr(code, "fpool")     <- fpool
-  attr(code, "hash")      <- sapply(code, digest, algo = getConfig("hash")) # nolint
+  attr(code, "hash")      <- sapply(code, digest::digest, algo = getConfig("hash")) # nolint
   attr(code, "mappings")  <- .getMappingFiles(code)
   attr(code, "flags")     <- getFlags(code)
   return(code)

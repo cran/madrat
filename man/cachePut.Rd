@@ -2,9 +2,9 @@
 % Please edit documentation in R/cachePut.R
 \name{cachePut}
 \alias{cachePut}
-\title{Tool: cachePut}
+\title{cachePut}
 \usage{
-cachePut(x, prefix, type, args = NULL, graph = NULL, ...)
+cachePut(x, prefix, type, fname, callString)
 }
 \arguments{
 \item{x}{data that should be written to cache}
@@ -13,26 +13,24 @@ cachePut(x, prefix, type, args = NULL, graph = NULL, ...)
 
 \item{type}{output type (e.g. "TauTotal")}
 
-\item{args}{a list of named arguments used to call the given function}
+\item{fname}{The name of the cache file to be written.}
 
-\item{graph}{A madrat graph as returned by \code{\link{getMadratGraph}}
-Will be created with \code{\link{getMadratGraph}} if not provided.}
-
-\item{...}{Additional arguments for \code{\link{getMadratGraph}} in case
-that no graph is provided (otherwise ignored)}
+\item{callString}{A string representation of the function call that leads
+to the cache file being written. Will be attached as an attribute.}
 }
 \description{
 Save data to cache
 }
 \examples{
 \dontrun{
-example <- 1
-madrat:::cachePut(example, "calc", "Example", packages = "madrat")
+fname <- madrat:::cacheName("calc", "Example")
+madrat:::cachePut(1, "calc", "Example", fname, 'calcOutput("Example")')
 }
 }
 \seealso{
 \code{\link{cachePut}}, \code{\link{cacheName}}
 }
 \author{
-Jan Philipp Dietrich
+Jan Philipp Dietrich, Pascal Sauer
 }
+\keyword{internal}

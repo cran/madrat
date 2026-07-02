@@ -27,7 +27,7 @@
 #' if the convert argument is set to TRUE, should be on ISO code country level.
 #' @author Jan Philipp Dietrich, Anastasis Giannousakis, Lavinia Baumstark, Pascal Sauer
 #' @seealso \code{\link{setConfig}}, \code{\link{downloadSource}}, \code{\link{readTau}}
-#' #' @note The underlying read-functions can return a magpie object or a list of information
+#' @note The underlying read-functions can return a magpie object or a list of information
 #' (preferred) back to \code{readSource}. In list format the object should have the following
 #' structure:
 #' \itemize{
@@ -47,6 +47,7 @@
 #' \dontrun{
 #' a <- readSource("Tau", "paper")
 #' }
+#' @family core workflow
 #'
 #' @export
 readSource <- function(type, subtype = NULL, subset = NULL, # nolint: cyclocomp_linter.
@@ -75,10 +76,39 @@ readSource <- function(type, subtype = NULL, subset = NULL, # nolint: cyclocomp_
          paste(getSources(type = "read"), collapse = '", "'), '"')
   }
 
+  if (!(isTRUE(convert) || isFALSE(convert) || convert == "onlycorrect")) {
+    stop("'convert' argument must be set to one of: TRUE, 'onlycorrect', FALSE")
+  }
+
+  if (isFALSE(convert)) {
+    prefixes <- "read"
+  } else if (convert == "onlycorrect") {
+    prefixes <- c("read",
+                  if (type %in% getSources(type = "correct")) "correct")
+  } else if (isTRUE(convert)) {
+    prefixes <- c("read",
+                  if (type %in% getSources(type = "correct")) "correct",
+                  if (type %in% getSources(type = "convert")) "convert")
+  } else {
+    stop("'convert' must be set to one of: TRUE, 'onlycorrect', FALSE")
+  }
+
   # Does a correctTYPE function exist?
-  if (convert == "onlycorrect" && !(type %in% getSources(type = "correct"))) {
-    warning("No correct function for ", type, " could be found. Set convert to FALSE.")
+  if (convert == "onlycorrect" && !("correct" %in% prefixes)) {
+    warning("Could not find correct", type,
+            " function. Setting 'convert' argument from 'onlycorrect' to FALSE.")
     convert <- FALSE
+  }
+
+
+  if (!is.null(subtype) && !argumentAccepted("subtype", type, prefixes)) {
+    stop("Argument 'subtype' was given, but is not used by ",
+         paste0(prefixes, type, collapse = " / "))
+  }
+
+  if (!is.null(subset) && !argumentAccepted("subset", type, prefixes)) {
+    stop("Argument 'subset' was given, but is not used by ",
+         paste0(prefixes, type, collapse = " / "))
   }
 
   .testISO <- function(x, functionname = "function") {
@@ -98,7 +128,8 @@ readSource <- function(type, subtype = NULL, subset = NULL, # nolint: cyclocomp_
   # try to get from cache and check
   .getFromCache <- function(prefix, type, args, subtype, subset) {
     xList <- cacheGet(prefix = prefix, type = type, args = args)
-    if (!is.null(xList)) {
+    cacheFileName <- attr(xList, "id")
+    if (!isTRUE(is.na(xList))) {
       if (!is.list(xList)) {
         xList <- list(x = xList, class = "magpie")
       }
@@ -107,23 +138,25 @@ readSource <- function(type, subtype = NULL, subset = NULL, # nolint: cyclocomp_
         err <- try(.testISO(magclass::getItems(xList$x, dim = 1.1), functionname = fname), silent = TRUE)
         if ("try-error" %in% class(err)) {
           vcat(2, " - cache file corrupt for ", fname, show_prefix = FALSE)
-          xList <- NULL
+          xList <- NA
         }
       }
     }
+    stopifnot(isTRUE(is.na(xList)) ||
+                (is.list(xList) && "x" %in% names(xList) && is.character(xList$class)))
+    attr(xList, "id") <- cacheFileName
     return(xList)
   }
 
   # get data either from cache or by calculating it from source
   .getData <- function(type, subtype, subset, args, prefix, callString) {
-    sourcefolder <- getSourceFolder(type, subtype)
-
     xList <- .getFromCache(prefix, type, args, subtype, subset)
-    if (!is.null(xList)) {
+    if (!isTRUE(is.na(xList))) {
       # cache hit, return
       return(xList)
     }
     # cache miss, read from source
+    cacheFileName <- attr(xList, "id")
 
     if (prefix != "read") {
       if (prefix == "convert" && type %in% getSources(type = "correct")) {
@@ -139,12 +172,13 @@ readSource <- function(type, subtype = NULL, subset = NULL, # nolint: cyclocomp_
     ignore <- c("subtype", "subset")[c(is.null(subtype), is.null(subset))]
     if (length(ignore) == 0) ignore <- NULL
     functionname <- prepFunctionName(type = type, prefix = prefix, ignore = ignore)
+
+    withr::local_dir(getSourceFolder(type, subtype))
     setWrapperActive("wrapperChecks")
 
     # run the actual read/correct/convert function
-    # if prefix is correct or convert the locally defined x is passed, so check it exists
+    # if prefix is "correct" or "convert" the locally defined x is passed, so check it exists
     stopifnot(prefix == "read" || exists("x"))
-    withr::local_dir(sourcefolder)
     x <- withMadratLogging(eval(parse(text = functionname)))
     setWrapperInactive("wrapperChecks")
 
@@ -180,25 +214,37 @@ readSource <- function(type, subtype = NULL, subset = NULL, # nolint: cyclocomp_
     } else {
       attr(xList$x, "comment") <- extendedComment
     }
-
-    cachePut(xList, prefix = prefix, type = type, args = args)
+    cachePut(xList, prefix = prefix, type = type, fname = cacheFileName, callString = callString)
     return(xList)
   }
 
   # determine prefix
-  if (isTRUE(convert) && (type %in% getSources(type = "convert"))) {
+  if (isTRUE(convert) && "convert" %in% prefixes) {
     prefix <- "convert"
-  } else if ((isTRUE(convert) || convert == "onlycorrect") && (type %in% getSources(type = "correct"))) {
+  } else if ((isTRUE(convert) || convert == "onlycorrect") && "correct" %in% prefixes) {
     prefix <- "correct"
   } else {
     prefix <- "read"
   }
 
   if (is.null(subtype)) {
-    functionCall <- prepFunctionName(type = type, prefix = prefix)
-    functionName <- sub("\\(.*$", "", functionCall)
+
     # get default subtype argument if available, otherwise NULL
-    subtype <- formals(eval(parse(text = functionName)))[["subtype"]]
+    subtype <- getDefaultArgument(argument = "subtype", type = type, prefix = prefix)
+
+    # check if the default subtypes of the read and convert function
+    # contradict each other and throw a warning
+    if (type %in% getSources(type = "read") && type %in% getSources(type = "convert")) {
+      readDefault <- getDefaultArgument(argument = "subtype", type = type, prefix = "read")
+      convertDefault <- getDefaultArgument(argument = "subtype", type = type, prefix = "convert")
+      if (!is.null(readDefault) && !is.null(convertDefault) && readDefault != convertDefault) {
+        warning(
+          "The default values for subtype argument of ", type,
+          " function differ for 'read' and 'convert' function. Using subtype = ",
+          subtype
+        )
+      }
+    }
   }
 
   args <- NULL
@@ -216,7 +262,8 @@ readSource <- function(type, subtype = NULL, subset = NULL, # nolint: cyclocomp_
                               paste0(prefix, type) %in% getConfig("forcecache")))
   if (forcecacheActive) {
     xList <- .getFromCache(prefix, type, args, subtype, subset)
-    if (!is.null(xList)) {
+    attr(xList, "id") <- NULL
+    if (!isTRUE(is.na(xList))) {
       return(if (supplementary) xList else xList$x)
     }
   }
@@ -251,13 +298,37 @@ readSource <- function(type, subtype = NULL, subset = NULL, # nolint: cyclocomp_
     }
   }
 
-  if (!is.logical(convert) && convert != "onlycorrect") {
-    stop('Unknown convert setting "', convert, '" (allowed: TRUE, FALSE and "onlycorrect")')
-  }
-
   xList <- .getData(type, subtype, subset, args, prefix, callString)
   if (magclass::is.magpie(xList$x)) {
     xList$x <- clean_magpie(xList$x)
   }
   return(if (supplementary) xList else xList$x)
+}
+
+argumentAccepted <- function(argument, type, prefixes) {
+  stopifnot(argument %in% c("subtype", "subset"),
+            prefixes %in% c("read", "correct", "convert"))
+
+  for (prefix in prefixes) {
+    functionName <- sub("\\(.*$", "", prepFunctionName(type = type, prefix = prefix))
+    argNames <- names(formals(eval(parse(text = functionName))))
+    if (argument %in% argNames) {
+      return(TRUE)
+    }
+  }
+
+  return(FALSE)
+}
+
+getDefaultArgument <- function(argument, type, prefix) {
+  stopifnot(
+    argument %in% c("subtype", "subset"),
+    prefix %in% c("read", "correct", "convert")
+  )
+  functionName <- sub("\\(.*$", "", prepFunctionName(type = type, prefix = prefix))
+  defaultVal <- formals(eval(parse(text = functionName)))[[argument]]
+  if (missing(defaultVal)) {
+    defaultVal <- NULL
+  }
+  return(defaultVal)
 }

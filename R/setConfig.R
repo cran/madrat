@@ -57,7 +57,8 @@
 #' @param hash specifies the used hashing algorithm. Default is "xxhash32" and
 #' all algorithms supported by \code{\link[digest]{digest}} can be used.
 #' @param diagnostics Either FALSE (default) to avoid the creation of additional
-#' log files or a file name for additional diagnostics information (without file ending).
+#' log files or TRUE to write a log of diagnostic outputs to "diagnostics.log". Setting diagnostics
+#' to a file name is deprecated.
 #' @param debug Boolean which activates a debug mode. In debug mode all calculations will
 #' be executed with try=TRUE so that calculations do not stop even if the previous calculation failed.
 #' This can be helpful to get a full picture of errors rather than only seeing the first one. In addition
@@ -81,14 +82,15 @@
 #' to be converted into an error message in one of the next package updates!
 #' @author Jan Philipp Dietrich
 #' @seealso \code{\link{getConfig}}, \code{\link{getISOlist}}
+#' @family madrat configuration
 #' @examples
 #' \dontrun{
 #' setConfig(forcecache = c("readSSPall", "convertSSPall"))
 #' }
 #' @importFrom utils installed.packages
-#' @importFrom withr local_options
 #' @export
-setConfig <- function(regionmapping = NULL, # nolint
+setConfig <- function(..., # nolint: cyclocomp_linter.
+                      regionmapping = NULL,
                       extramappings = NULL,
                       packages = NULL,
                       globalenv = NULL,
@@ -113,6 +115,15 @@ setConfig <- function(regionmapping = NULL, # nolint
                       .cfgchecks = TRUE,
                       .verbose = TRUE,
                       .local = FALSE) {
+
+  dots <- list(...)
+  if (length(dots) > 0) {
+    if (is.null(names(dots)) || "" %in% names(dots)) {
+      stop("setConfig does not accept positional arguments. Please use the form setConfig(configField = configValue).")
+    } else {
+      stop(names(dots), " are not valid config fields (see documentation of setConfig for list of valid parameters).")
+    }
+  }
 
   if (isWrapperActive("wrapperChecks")) {
     for (w in c("downloadSource", "readSource", "calcOutput", "retrieveData")) {
@@ -143,6 +154,11 @@ setConfig <- function(regionmapping = NULL, # nolint
   if (!is.null(enablecache)) {
     warning('Argument "enablecache" is deprecated and will be ignored, use "ignorecache" instead!')
     enablecache <- NULL
+  }
+
+  if (is.character(diagnostics)) {
+    warning("Setting diagnostics to a filename is deprecated. The log is named \"diagnostics.log\". Use a Boolean value instead.") # nolint: line_length_linter.
+    diagnostics <- TRUE
   }
 
   if (!is.null(packages)) {
@@ -193,7 +209,7 @@ setConfig <- function(regionmapping = NULL, # nolint
   }
   if (.local) {
     # change options until the function calling this function exits
-    local_options(madrat_cfg = cfg, .local_envir = .localEnvir)
+    withr::local_options(madrat_cfg = cfg, .local_envir = .localEnvir)
   } else {
     options(madrat_cfg = cfg) # nolint
   }

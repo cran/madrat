@@ -6,6 +6,7 @@
 \title{setConfig}
 \usage{
 setConfig(
+  ...,
   regionmapping = NULL,
   extramappings = NULL,
   packages = NULL,
@@ -36,6 +37,8 @@ setConfig(
 localConfig(...)
 }
 \arguments{
+\item{...}{Arguments forwarded to setConfig}
+
 \item{regionmapping}{The name of the csv file containing the region mapping
 that should be used for aggregation (e.g. "regionmappingREMIND.csv").}
 
@@ -104,7 +107,8 @@ use compression. TRUE corresponds to gzip compression, and character strings "gz
 all algorithms supported by \code{\link[digest]{digest}} can be used.}
 
 \item{diagnostics}{Either FALSE (default) to avoid the creation of additional
-log files or a file name for additional diagnostics information (without file ending).}
+log files or TRUE to write a log of diagnostic outputs to "diagnostics.log". Setting diagnostics
+to a file name is deprecated.}
 
 \item{debug}{Boolean which activates a debug mode. In debug mode all calculations will
 be executed with try=TRUE so that calculations do not stop even if the previous calculation failed.
@@ -127,8 +131,6 @@ in regular cases)}
 
 \item{.local}{boolean deciding whether options are only changed until the end of the current function execution
 OR environment for which the options should get changed.}
-
-\item{...}{Arguments forwarded to setConfig}
 }
 \description{
 This function manipulates the current madrat configuration.
@@ -156,7 +158,12 @@ setConfig(forcecache = c("readSSPall", "convertSSPall"))
 }
 \seealso{
 \code{\link{getConfig}}, \code{\link{getISOlist}}
+
+Other madrat configuration:
+\code{\link[=getConfig]{getConfig()}},
+\code{\link[=madratAttach]{madratAttach()}}
 }
 \author{
 Jan Philipp Dietrich
 }
+\concept{madrat configuration}

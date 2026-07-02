@@ -42,7 +42,13 @@ print(getSources())
 }
 \seealso{
 \code{\link{readSource}}, \code{\link{setConfig}}
+
+Other available functions:
+\code{\link[=getCalculations]{getCalculations()}},
+\code{\link[=getLocation]{getLocation()}},
+\code{\link[=installedMadratUniverse]{installedMadratUniverse()}}
 }
 \author{
 Jan Philipp Dietrich
 }
+\concept{available functions}

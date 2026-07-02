@@ -41,6 +41,7 @@
 #' a <- downloadSource("Tau", subtype = "historical")
 #' }
 #' @seealso \code{\link{setConfig}}, \code{\link{readSource}}
+#' @family core workflow
 #' @importFrom yaml write_yaml
 #' @importFrom withr local_dir defer with_dir
 #' @export
@@ -75,11 +76,8 @@ downloadSource <- function(type, subtype = NULL, overwrite = FALSE, numberOfTrie
     stop(functionName, "does not have a subtype argument, but subtype '", subtype, "' was provided.")
   }
 
-  functionCall <- prepFunctionName(type = type, prefix = "download", ignore = if (is.null(subtype)) "subtype" else NA)
-
-  if (!file.exists(getConfig("sourcefolder"))) {
-    dir.create(getConfig("sourcefolder"), recursive = TRUE)
-  }
+  functionCall <- prepFunctionName(type = type, prefix = "download",
+                                   ignore = if (is.null(subtype)) "subtype" else NA)
 
   typesubtype <- paste(c(make.names(type), make.names(subtype)), collapse = "/")
   downloadInProgressDirectory <- paste0(typesubtype, "-downloadInProgress")
@@ -123,7 +121,10 @@ downloadSource <- function(type, subtype = NULL, overwrite = FALSE, numberOfTrie
   })
   with_dir(downloadInProgressDirectory, {
     setWrapperActive("wrapperChecks")
-    meta <- withMadratLogging(eval(parse(text = functionCall)))
+    # convert warnings to errors, because in download functions warnings usually mean data was not downloaded properly
+    withr::with_options(c(warn = 2), {
+      meta <- withMadratLogging(eval(parse(text = functionCall)), logOnly = FALSE)
+    })
     setWrapperInactive("wrapperChecks")
 
     # define mandatory elements of meta data and check if they exist

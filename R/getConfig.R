@@ -36,6 +36,7 @@
 #' @return A config list with all settings currently set for the madrat package
 #' @author Jan Philipp Dietrich
 #' @seealso \code{\link{setConfig}}, \code{\link{initializeConfig}}
+#' @family madrat configuration
 #' @export
 getConfig <- function(option = NULL, raw = FALSE, verbose = TRUE, print = FALSE) { # nolint
   initializeConfig(verbose = verbose)
@@ -98,4 +99,10 @@ getConfig <- function(option = NULL, raw = FALSE, verbose = TRUE, print = FALSE)
 
   if (is.null(option)) return(cfg)
   return(cfg[[option]])
+}
+
+# check if a config like forcecache or ignorecache applies to the given prefix + type
+isConfigSet <- function(prefix, type, option) {
+  stopifnot(option %in% c("forcecache", "ignorecache"))
+  return(isTRUE(getConfig(option)) || any(c(type, paste0(prefix, type)) %in% getConfig(option)))
 }

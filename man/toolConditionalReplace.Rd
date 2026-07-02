@@ -19,6 +19,14 @@ return changed input data
 \description{
 Sets values (NA, negative, ..) to value \code{replaceby}
 }
+\seealso{
+Other data manipulation:
+\code{\link[=toolFixWeight]{toolFixWeight()}},
+\code{\link[=toolNAreplace]{toolNAreplace()}},
+\code{\link[=toolOrderCells]{toolOrderCells()}},
+\code{\link[=toolXlargest]{toolXlargest()}}
+}
 \author{
 Kristine Karstens
 }
+\concept{data manipulation}

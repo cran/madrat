@@ -34,13 +34,16 @@ checks are performed to make sure that the given input is a proper
 regionmapping
 }
 \examples{
-
 file <- system.file("extdata", "regionmappingH12.csv", package = "madrat")
 regionscode(file)
 }
 \seealso{
 \code{\link{toolCodeLabels}}, \code{\link{fingerprint}}, \code{\link[digest]{digest}}
+
+Other code labeling:
+\code{\link[=toolCodeLabels]{toolCodeLabels()}}
 }
 \author{
 Jan Philipp Dietrich
 }
+\concept{code labeling}

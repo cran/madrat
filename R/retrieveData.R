@@ -44,6 +44,7 @@
 #' @author Jan Philipp Dietrich, Lavinia Baumstark
 #' @seealso
 #' \code{\link{calcOutput}},\code{\link{setConfig}}
+#' @family core workflow
 #' @examples
 #' \dontrun{
 #' retrieveData("example", rev = "2.1.1", dev = "test", regionmapping = "regionmappingH12.csv")
@@ -52,7 +53,7 @@
 #' @importFrom methods formalArgs
 #' @importFrom renv init hydrate snapshot
 #' @importFrom utils sessionInfo tar modifyList
-#' @importFrom withr with_dir with_tempdir local_options local_tempdir
+#' @importFrom withr with_dir with_tempdir local_tempdir
 #' @export
 retrieveData <- function(model, rev = 0, dev = "", cachetype = "def", puc = identical(dev, ""),
                          strict = FALSE, renv = TRUE, ...) {
@@ -65,7 +66,7 @@ retrieveData <- function(model, rev = 0, dev = "", cachetype = "def", puc = iden
 
   callString <- functionCallString("retrieveData", argumentValues)
 
-  local_options(madratWarningsCounter = 0)
+  withr::local_options(madratWarningsCounter = 0)
 
   if (!(cachetype %in% c("rev", "def"))) {
     stop("Unknown cachetype \"", cachetype, "\"!")
@@ -94,8 +95,10 @@ retrieveData <- function(model, rev = 0, dev = "", cachetype = "def", puc = iden
 
       if (length(matchingPUCs) == 1) {
         vcat(-2, " - data will be created from existing puc (", matchingPUCs, ").", fill = 300)
-        do.call(pucAggregate, c(list(puc = file.path(getConfig("pucfolder"), matchingPUCs)), renv = renv,
-                                strict = NULL, cfg$input[cfg$pucArguments]))
+        .withLockedPuc(matchingPUCs, function() {
+          do.call(pucAggregate, c(list(puc = file.path(getConfig("pucfolder"), matchingPUCs)),
+                                  renv = renv, strict = NULL, cfg$input[cfg$pucArguments]))
+        })
         return(invisible(paste0(outputfolder, ".tgz")))
       }
     }
@@ -118,7 +121,7 @@ retrieveData <- function(model, rev = 0, dev = "", cachetype = "def", puc = iden
   })
   localConfig(regionmapping = paste0(cfg$regionscode[1], ".csv"),
               outputfolder = outputfolder,
-              diagnostics = "diagnostics")
+              diagnostics = TRUE)
 
   if (length(cfg$regionscode) > 1) {
     localConfig(extramappings = paste0(cfg$regionscode[-1], ".csv"))
@@ -176,31 +179,33 @@ retrieveData <- function(model, rev = 0, dev = "", cachetype = "def", puc = iden
       }
       pucName <- paste0(cfg$pucName, ".puc")
       pucPath <- file.path(getConfig("pucfolder"), pucName)
-      if (!file.exists(pucPath)) {
-        cacheFiles <- readLines(pucFiles)
-        if (all(file.exists(cacheFiles))) {
-          vcat(1, " - create puc (", pucPath, ")", fill = 300, show_prefix = FALSE)
-          with_tempdir({
-            file.copy(cacheFiles, ".")
-            otherFiles <- c("config.rds", "diagnostics.log")
-            file.copy(file.path(outputfolder, otherFiles), ".")
+      .withLockedPuc(pucName, function() {
+        if (!file.exists(pucPath)) {
+          cacheFiles <- readLines(pucFiles)
+          if (all(file.exists(cacheFiles))) {
+            vcat(1, " - create puc (", pucPath, ")", fill = 300, show_prefix = FALSE)
+            with_tempdir({
+              file.copy(cacheFiles, ".")
+              otherFiles <- c("config.rds", "diagnostics.log")
+              file.copy(file.path(outputfolder, otherFiles), ".")
 
-            .fillRenvCache(requiredPackages = attr(cfg$functionName, "package"))
+              .fillRenvCache(requiredPackages = attr(cfg$functionName, "package"))
 
-            missingFiles <- basename(cacheFiles)[!file.exists(basename(cacheFiles))]
-            if (length(missingFiles) == 0) {
-              # create the actual puc file: a tar gz archive containing config, diagnostics, renv.lock, and all
-              # required madrat cache files
-              suppressWarnings(tar(pucPath, compression = "gzip"))
-            } else {
-              vcat(1, "puc file not created, some cache files are missing:\n",
-                   paste(missingFiles, collapse = "\n"))
-            }
-          }, tmpdir = madTempDir())
-        } else {
-          vcat(1, "puc file not created: could not find all relevant files.")
+              missingFiles <- basename(cacheFiles)[!file.exists(basename(cacheFiles))]
+              if (length(missingFiles) == 0) {
+                # create the actual puc file: a tar gz archive containing config, diagnostics, renv.lock, and all
+                # required madrat cache files
+                .tarAndVerify(pucPath)
+              } else {
+                vcat(1, "puc file not created, some cache files are missing:\n",
+                     paste(missingFiles, collapse = "\n"))
+              }
+            }, tmpdir = madTempDir())
+          } else {
+            vcat(1, "puc file not created: could not find all relevant files.")
+          }
         }
-      }
+      })
     } else {
       vcat(1, "puc file not created: could not find list of files to be added.")
     }
@@ -213,7 +218,7 @@ retrieveData <- function(model, rev = 0, dev = "", cachetype = "def", puc = iden
   toolendmessage(startinfo)
   with_dir(outputfolder, {
     tgzPath <- file.path("..", paste0(cfg$collectionName, ".tgz"))
-    suppressWarnings(tar(tgzPath, compression = "gzip"))
+    .tarAndVerify(tgzPath)
     tgzPath <- normalizePath(tgzPath, mustWork = TRUE)
   })
   unlink(outputfolder, recursive = TRUE)
@@ -258,7 +263,7 @@ retrieveData <- function(model, rev = 0, dev = "", cachetype = "def", puc = iden
   # are arguments used in both - setConfig and the fullFunction? -> warning
   tmp <- intersect(formalArgs(setConfig), names(cfg$fullDefault))
   if (length(tmp) > 0) {
-    warning("Overlapping arguments between setConfig and retrieve function (\"",
+    warning("Overlapping arguments between setConfig and full", model, " (\"",
             paste(tmp, collapse = '", "'), '")')
   }
 
@@ -275,7 +280,7 @@ retrieveData <- function(model, rev = 0, dev = "", cachetype = "def", puc = iden
 
   .argsHash <- function(formals, useLabels) {
     if (length(formals) > 0) {
-      hashs <- digest(formals, algo = getConfig("hash"))
+      hashs <- digest::digest(formals, algo = getConfig("hash"))
       if (useLabels) {
         hashs <- toolCodeLabels(hashs)
       }
@@ -324,12 +329,12 @@ retrieveData <- function(model, rev = 0, dev = "", cachetype = "def", puc = iden
     # copy mapping to mapping folder
     if (!file.exists(mappath[i])) {
       dir.create(dirname(mappath[i]), recursive = TRUE, showWarnings = !dir.exists(dirname(mappath[i])))
-      file.copy(regionmapping[i], mappath[i])
+      file.copy(regionmapping[i], mappath[i], copy.mode = FALSE)
     }
 
     # copy mapping to output folder
     tryCatch({
-      file.copy(regionmapping[i], outputfolder, overwrite = TRUE)
+      file.copy(regionmapping[i], outputfolder, overwrite = TRUE, copy.mode = FALSE)
     },
     error = function(error) {
       warning("Copying regionmapping to output folder failed: ", error)
@@ -373,4 +378,53 @@ retrieveData <- function(model, rev = 0, dev = "", cachetype = "def", puc = iden
     # in the created renv.lock might not match the version used to run the full functions
   }), collapse = "\n"))
   return(invisible(NULL))
+}
+
+#' .tarAndVerify
+#' Creates a tgz archive from the current working directory and does basic verification.
+#' @param tgzPath The file path for the resulting archive
+#' @return The return code of the wrapped \code{\link{utils::tar}} call.
+#' @noRd
+.tarAndVerify <- function(tgzPath) {
+  returnCode <- suppressWarnings(tar(tgzPath, compression = "gzip"))
+  stopifnot(`tar packing did not complete successfully` = returnCode == 0)
+
+  fileList <- tryCatch({
+    untar(tgzPath, list = TRUE)
+  }, warning = function(e) {
+    stop("tar file appears corrupt, as it cannot be read without warnings: ", e$message)
+  })
+
+  stopifnot(`tar file seems corrupt, as it contains no files.` = length(fileList) > 0)
+
+  return(returnCode)
+}
+
+.withLockedPuc <- function(pucName, fn) {
+  # This could be improved by using separate locks for read and
+  # write access to not block simultaneous reads. This would
+  # however significantly increase the complexity of this mechanism.
+
+  # Ensure .locks folder exists
+  lockFileFolder <- file.path(getConfig("pucfolder"), ".locks")
+  if (!dir.exists(lockFileFolder)) {
+    dir.create(lockFileFolder)
+  }
+
+  # Get the lock
+  lockFilePath <- file.path(getConfig("pucfolder"), ".locks", paste0(pucName, ".lock"))
+  lock <- filelock::lock(lockFilePath, timeout = 6 * 60 * 60 * 1000) # Wait for 6h
+  if (is.null(lock)) {
+    # This should really not happen, as the Inf timeout should
+    # ensure we always get a lock.
+    stop("Failed to acquire lock for puc file ", lockFilePath)
+  }
+
+  # Execute the fn with the lock
+  tryCatch({
+    return(fn())
+  },
+  finally = {
+    filelock::unlock(lock)
+  })
 }

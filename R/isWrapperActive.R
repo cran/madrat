@@ -6,23 +6,26 @@
 #'
 #' @param name name of the wrapper in question (e.g. "calcOutput")
 #' @author Jan Philipp Dietrich
+#' @keywords internal
 isWrapperActive <- function(name) {
   wrapperActive <- .readWrapperStatus(name)
   return(wrapperActive[[name]])
 }
 
 #' @describeIn isWrapperActive set wrapper activity status to on
+#' @keywords internal
 setWrapperActive <- function(name) {
   wrapperActive <- .readWrapperStatus(name)
   wrapperActive[[name]] <- TRUE
-  local_options(madrat_wrapperActive = wrapperActive, .local_envir = parent.frame())
+  withr::local_options(madrat_wrapperActive = wrapperActive, .local_envir = parent.frame())
 }
 
 #' @describeIn isWrapperActive set wrapper activity status to off
+#' @keywords internal
 setWrapperInactive <- function(name) {
   wrapperActive <- .readWrapperStatus(name)
   wrapperActive[[name]] <- FALSE
-  local_options(madrat_wrapperActive = wrapperActive, .local_envir = parent.frame())
+  withr::local_options(madrat_wrapperActive = wrapperActive, .local_envir = parent.frame())
 }
 
 .readWrapperStatus <- function(name = NULL) {

@@ -56,7 +56,14 @@ a <- downloadSource("Tau", subtype = "historical")
 }
 \seealso{
 \code{\link{setConfig}}, \code{\link{readSource}}
+
+Other core workflow:
+\code{\link[=calcOutput]{calcOutput()}},
+\code{\link[=readSource]{readSource()}},
+\code{\link[=retrieveData]{retrieveData()}},
+\code{\link[=returnCalcOutput]{returnCalcOutput()}}
 }
 \author{
 Jan Philipp Dietrich, David Klein, Pascal Sauer
 }
+\concept{core workflow}

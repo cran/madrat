@@ -166,6 +166,29 @@ test_that("aggregation for subdimensions works properly", {
   expect_identical(getItems(toolAggregate(a, rel, dim = "species"), dim = 3, full = TRUE), "animal.sweet.black")
 })
 
+test_that("subdim aggregation preserves only valid combinations", {
+  # When aggregating a subdimension, only combinations that exist in the original
+  # data should appear in the output. Previously, toolAggregate created all
+  # possible combinations, leading to weird results.
+  x <- magclass::maxample("animal")
+  # x has:
+  # [1] "animal.rabbit.black" "animal.rabbit.white" "animal.bird.black"
+  # [4] "animal.bird.red"     "animal.dog.brown"
+  mapping <- data.frame(from = c("rabbit", "bird", "dog"), to = c("mammal", "flyer", "mammal"))
+  x2 <- toolAggregate(x, mapping, dim = 3.2)
+
+  # Expected: only valid combinations from original data
+  # mammal.black (from rabbit.black), mammal.white (from rabbit.white),
+  # mammal.brown (from dog.brown), flyer.black (from bird.black), flyer.red (from bird.red)
+  expected <- c("animal.mammal.black", "animal.mammal.white", "animal.mammal.brown",
+                "animal.flyer.black", "animal.flyer.red")
+  expect_setequal(getItems(x2, 3), expected)
+
+  # Make sure there are no invalid combinations like flyer.white or flyer.brown
+  expect_false(any(grepl("flyer.white", getItems(x2, 3))))
+  expect_false(any(grepl("flyer.brown", getItems(x2, 3))))
+})
+
 test_that("aggregation with missing rel argument works", {
   a <- magclass::maxample("animal")
   rel <- data.frame(from = getItems(a, dim = 1), country = getItems(a, dim = "country", full = TRUE), global = "GLO")
@@ -235,4 +258,113 @@ test_that("trivial renaming works with weight", {
   weight <- pm
   getItems(weight, 3) <- c("C", "D")
   expect_silent(toolAggregate(pm, mapping, from = "a", to = "b", dim = 3, weight = weight))
+})
+
+test_that("zeroWeight = fix works", {
+  x <- new.magpie(c("A", "B"), fill = 100)
+  rel <- data.frame(c("A", "A", "B", "B"),
+                    c("A1", "A2", "B1", "B2"))
+  weight <- new.magpie(rel[[2]], fill = 0)
+  weight["B1", , ] <- 1
+
+  expect_warning(y <- toolAggregate(x, rel, weight),
+                 "Weight sum is 0")
+  expect_true(sum(x) - sum(y) == 100) # total sum no longer equal, hence the warning
+  expect_true(as.vector(y["B2", , ]) == 0)
+
+  # problematic hotfix
+  expect_silent(y <- toolAggregate(x, rel, weight + 10^-10))
+  expect_equal(sum(x), sum(y)) # total sum is equal
+  expect_true(as.vector(y["B2", , ]) > 0) # this is the problem, should still be 0
+
+  # proper fix
+  expect_silent(y <- toolAggregate(x, rel, weight, zeroWeight = "fix"))
+  expect_equal(sum(x), sum(y)) # total sum is equal
+  expect_true(as.vector(y["B2", , ]) == 0) # and this is also still 0
+})
+
+test_that("empty cells in a to column do not result in aggregated data", {
+
+  empty <- ""
+
+  ## dim 1
+  localMap <- map
+  localMap$TestReg <- c(rep(empty, 7), rep("PRegion", 2), empty)
+  expected <- pm["PAO", , ] + pm["PAS", , ]
+  getSets(expected, fulldim = FALSE)[1] <- "i"
+  getItems(expected, 1) <- "PRegion"
+  expect_equal(noC(toolAggregate(pm, localMap, to = "TestReg")),
+               noC(expected))
+
+  ### toolAggregate throws a note
+  expect_message(
+    toolAggregate(pm, localMap, to = "TestReg"),
+    ".*Aggregation target included \"\"\\. Those items were removed from aggregation result\\."
+  )
+
+  ### via mapping file
+  tmpfile <- file.path(withr::local_tempdir(), "map.rds")
+  saveRDS(localMap, tmpfile)
+  expect_equal(noC(toolAggregate(pm, tmpfile, to = "TestReg")),
+               noC(expected))
+
+  ## dim 1 and weighted
+  x <- new.magpie(c("A", "B", "C"), fill = 100)
+  x["A"] <- 50
+  rel <- data.frame(c("A", "B", "C"),
+                    c("AGG", "AGG", ""))
+  weight <- new.magpie(getItems(x, 1), fill = c(3, 1, 4))
+
+  expect_equal(noC(toolAggregate(x, rel, weight)),
+               new.magpie("AGG", fill = 62.5))
+
+  ## dim 2
+  localMap <- data.frame(scenario = c("A2", "B1"))
+  localMap$TestCategory <- c(empty, "NewCategory")
+
+  expected <- pm[, , "B1"]
+  getItems(expected, 3) <- "NewCategory"
+  expect_equal(noC(toolAggregate(pm, localMap, dim = 3, to = "TestCategory")),
+               noC(expected))
+
+  ### via mapping file
+  tmpfile <- file.path(withr::local_tempdir(), "map.rds")
+  saveRDS(localMap, tmpfile)
+  expect_equal(noC(toolAggregate(pm, tmpfile, dim = 3, to = "TestCategory")),
+               noC(expected))
+
+  ## subdim
+  x <- new.magpie(c("A.SUB1", "A.SUB2", "B.SUB1", "B.SUB2", "C.SUB1"), fill = 100)
+  rel <- data.frame(from = c("A.SUB1", "A.SUB2", "B.SUB1", "B.SUB2", "C.SUB1"),
+                    region = c("", "AGG", "", "AGG", ""))
+
+  expect_equal(noC(toolAggregate(x, rel)),
+               new.magpie("AGG", fill = 200))
+
+  ## Existing empty string items in non-aggregated dimensions
+  ## are not affected.
+  x <- new.magpie(c("A", "B", "C"), "", fill = 100)
+  rel <- data.frame(c("A", "B", "C"),
+                    c("AGG", "AGG", ""))
+
+  expect_equal(noC(toolAggregate(x, rel)),
+               new.magpie("AGG", "", fill = 200))
+
+  ## Other representations of empty values
+  ## should not be removed
+  x <- new.magpie(c("A", "B", "C"), "", fill = 100)
+  rel <- data.frame(c("A", "B", "C"),
+                    c("AGG", "", "NULL"))
+
+  expect_equal(noC(toolAggregate(x, rel)),
+               new.magpie(c("AGG", "NULL"), "", fill = 100))
+
+  ## Explicitly passed subdim works
+  x <- new.magpie(c("X.A", "X.B", "X.C"), "", fill = 100)
+  rel <- data.frame(c("A", "B", "C"),
+                    c("AGG", "AGG", ""))
+
+  expect_equal(noC(toolAggregate(x, rel, dim = 1.2, partrel = TRUE)),
+               new.magpie(c("X.AGG", "X."), "", fill = c(200, 100)))
+
 })

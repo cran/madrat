@@ -19,6 +19,7 @@
 #' value (TRUE) or overwrite it (FALSE)
 #' @author Jan Philipp Dietrich
 #' @seealso \code{\link{putMadratMessage}}
+#' @family madrat messages
 #' @examples
 #' putMadratMessage("test", "This is a toast", fname = "readTau")
 #' getMadratMessage("test", fname = "calcTauTotal")
@@ -26,7 +27,8 @@
 
 putMadratMessage <- function(name, value, fname = -1, add = FALSE) {
   if (missing(name)) name <- NULL
-  if (is.null(name) && is.list(value) && !is.null(names(value))) {
+  isNestedInput <- is.null(name) && is.list(value) && !is.null(names(value))
+  if (isNestedInput) {
     for (n in names(value)) {
       for (f in names(value[[n]])) {
         putMadratMessage(name = n, value = value[[n]][[f]], fname = f, add = add)
@@ -37,7 +39,7 @@ putMadratMessage <- function(name, value, fname = -1, add = FALSE) {
     madratMessage <- getOption("madratMessage")
     if (is.null(name)) name <- names(madratMessage)
     for (n in name) {
-      madratMessage[[name]][[fname]] <- if (add) c(madratMessage[[name]][[fname]], value) else value
+      madratMessage[[name]][[fname]] <- if (add) c(madratMessage[[name]][[fname]], list(value)) else value
     }
     options(madratMessage = madratMessage) # nolint: undesirable_function_linter.
   }

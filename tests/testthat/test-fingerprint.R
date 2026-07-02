@@ -7,22 +7,39 @@ test_that("fingerprinting works as expected", {
     return(paste0(this, is, a, test))
   }
   globalassign("toolTest")
-  expect_equivalent(fingerprint("toolTest", packages = "madrat"), "dc0a3502")
+  expect_equivalent(fingerprint("toolTest"), "dc0a3502")
   emptyfolder <- paste0(withr::local_tempdir(), "/empty")
   dir.create(emptyfolder, recursive = TRUE, showWarnings = FALSE)
   expect_equal(unname(fingerprintFiles(emptyfolder)), "bc4159c0")
 })
 
 test_that("fingerprintFiles works as expected", {
-  localConfig(verbosity = 1, .verbose = FALSE)
   withr::local_dir(withr::local_tempdir())
   writeLines("this is a test", "test.txt", sep = "")
-  fp <- fingerprintFiles("test.txt")
-  expect_identical(fp, c(test.txt = "e495aa95"))
+  expect_identical(fingerprintFiles("test.txt"), c(test.txt = "e495aa95"))
+
+  # need to write into sourcefolder to use hash cache system
+  folder <- withr::local_tempdir(tmpdir = file.path(getConfig("sourcefolder")))
+  f <- withr::local_tempfile(tmpdir = folder)
+  writeLines("this is a test", f, sep = "")
+  fp <- fingerprintFiles(f)
+  # check result stays the same second time when using hash cache:
+  expect_identical(fingerprintFiles(f), fp)
+
+  hashCacheRds <- paste0(getConfig("cachefolder"), "/fileHashCache", basename(folder), ".rds")
+  expect_equal(nrow(readRDS(hashCacheRds)), 1)
+  expect_identical(colnames(readRDS(hashCacheRds)), c("name", "mtime", "size", "key", "hash"))
+
+  f2 <- withr::local_tempfile(tmpdir = folder)
+  writeLines("this is another test", f2, sep = "")
+
+  fingerprintFiles(folder) # this overwrites the hashCacheRds
+  expect_equal(nrow(readRDS(hashCacheRds)), 2)
+  expect_identical(colnames(readRDS(hashCacheRds)), c("name", "mtime", "size", "key", "hash"))
 })
 
 test_that("fingerprinting works for edge cases", {
-  localConfig(verbosity = 1, .verbose = FALSE)
+  localConfig(verbosity = 3, .verbose = FALSE)
   withr::local_dir(withr::local_tempdir())
   writeLines("this is a test", "map.csv", sep = "")
   readFingerprintTest <- function() {
@@ -30,10 +47,9 @@ test_that("fingerprinting works for edge cases", {
     return(1)
   }
   globalassign("readFingerprintTest")
-  expect_silent({
-    fp <- fingerprint("readFingerprintTest", packages = getConfig("packages"), details = TRUE)
-  })
-  expect_identical(attr(fp, "details")[-1], c("map.csv" = "59eab5b3", readFingerprintTest = "b5efba0b"))
+  fp <- fingerprint("readFingerprintTest")
+  expect_identical(attr(fp, "details")[-1],
+                   c("map.csv" = "59eab5b3", readFingerprintTest = "b5efba0b"))
   expect_null(fingerprintCall("blub"))
 })
 
@@ -42,13 +58,12 @@ test_that("empty hash cache file is handled properly", {
   dir.create(file.path(localTempdir, "something"))
   file.create(file.path(localTempdir, paste0("fileHashCache", basename(localTempdir), ".rds")))
   localConfig(sourcefolder = localTempdir, cachefolder = localTempdir)
-  expect_warning(fingerprintFiles(localTempdir),
-                 "Ignoring corrupt hashCacheFile: Error in readRDS(hashCacheFile) : error reading from connection",
-                 fixed = TRUE)
+  expect_message(fingerprintFiles(localTempdir),
+                 ".*Ignoring corrupt hashCacheFile \\(.*\\.rds\\).*: Error in readRDS.*")
 })
 
 test_that("fingerprinting works with control flags", {
-  localConfig(verbosity = 1, .verbose = FALSE)
+  localConfig(verbosity = 3, .verbose = FALSE)
   readData <- function() {
     return(1)
   }
@@ -68,7 +83,7 @@ test_that("fingerprinting works with control flags", {
       readData2 = "041bef7f"
     )
   )
-  expect_identical(fingerprint("calcExample2", details = TRUE, packages = "madrat"), fpExpected)
+  expect_identical(fingerprint("calcExample2"), fpExpected)
   readData3 <- function() {
     return(3)
   }
@@ -111,7 +126,7 @@ test_that("fingerprinting works with control flags", {
       readData2 = "041bef7f"
     )
   )
-  expect_identical(fingerprint("calcExample2", details = TRUE, packages = "madrat"), fp2Expected)
-  expect_identical(fingerprint("calcExample3", details = TRUE, packages = "madrat"), fp3Expected)
-  expect_identical(fingerprint("calcExample4", details = TRUE, packages = "madrat"), fp4Expected)
+  expect_identical(fingerprint("calcExample2"), fp2Expected)
+  expect_identical(fingerprint("calcExample3"), fp3Expected)
+  expect_identical(fingerprint("calcExample4"), fp4Expected)
 })

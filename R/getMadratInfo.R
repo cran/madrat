@@ -14,6 +14,7 @@
 #' that no graph is provided (otherwise ignored)
 #' @author Jan Philipp Dietrich
 #' @seealso \code{\link{getCalculations}}, \code{\link{getMadratGraph}}
+#' @family dependency graph
 #' @importFrom igraph graph_from_data_frame components V
 #' cluster_edge_betweenness as_undirected membership
 #' @export
@@ -88,7 +89,7 @@ getMadratInfo <- function(graph = NULL, cutoff = 5, extended = FALSE, ...) {
   }
 
   message("\n.:: Check for bidirectional package connections ::.")
-  .checkBidirectional(graph, details = TRUE, cutoff = cutoff)
+  checkBidirectional(graph, details = TRUE, cutoff = cutoff)
 
   message("\n.:: Check for read/calc calls in tool functions ::.")
   tmp <- robustSort(unique(graph[grepl("^tool", graph$to) & !grepl("^tool", graph$from), "to"]))

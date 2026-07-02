@@ -25,7 +25,13 @@ are not listed separately, but collectively referred to through the correspondin
 }
 \seealso{
 \code{\link{getCalculations}}, \code{\link{getConfig}}
+
+Other dependency graph:
+\code{\link[=getDependencies]{getDependencies()}},
+\code{\link[=getMadratInfo]{getMadratInfo()}},
+\code{\link[=visualizeDependencies]{visualizeDependencies()}}
 }
 \author{
 Jan Philipp Dietrich
 }
+\concept{dependency graph}

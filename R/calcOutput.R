@@ -31,11 +31,20 @@
 #' overwrite the global setting just for this calculation.
 #' @param writeArgs a list of additional, named arguments to be supplied to
 #' the corresponding write function
+#' @param temporalmapping to aggregate yearly values in the produced magpie object to period values.
+#' A data frame consisting of the columns 'period', 'year' and 'weight'.
+#' Years in the magpie object will be mapped from years to periods as indicated in `temporalmapping` by
+#' calculating the weighted average using the 'weight' column. Requires magpie object to have exactly
+#' one temporal sub-dimension.
 #' @param ... Additional settings directly forwarded to the corresponding
 #' calculation function
+#' @param outputStatistics a single name of a statistic function ("summary", "sum", or "count") or a
+#' vector of such names that denote which statistics should be computed on the data before aggregation.
+#' Disabled by default.
 #' @return magpie object with the requested output data either on country or on
 #' regional level depending on the choice of argument "aggregate" or a list of information
 #' if supplementary is set to TRUE.
+#'
 #' @note The underlying calc-functions are required to provide a list of information back to
 #' \code{calcOutput}. Following list entries should be provided:
 #' \itemize{
@@ -85,26 +94,26 @@
 #' the corresponding file sizes are huge. Or if the caching for the given data type does not support storage
 #' in RDS format. CAUTION: Deactivating caching for a data set which should be part of a PUC file
 #' will corrupt the PUC file. Use with care.
+#' \item \bold{clean_magpie} (optional) boolean, if set to FALSE magclass::clean_magpie will not be run on the result
 #' }
-#' @author Jan Philipp Dietrich
+#' @author Jan Philipp Dietrich, Patrick Rein
 #' @seealso \code{\link{setConfig}}, \code{\link{calcTauTotal}},
+#' @family core workflow
 #' @examples
 #' \dontrun{
-#'
 #' a <- calcOutput(type = "TauTotal")
 #' }
 #'
 #' @importFrom magclass nyears nregions getComment<- getComment getYears clean_magpie write.report write.magpie
 #' getCells getYears<- is.magpie dimSums
 #' @importFrom utils packageDescription read.csv2 read.csv
-#' @importFrom digest digest
 #' @importFrom withr defer local_dir
 #' @export
-
 calcOutput <- function(type, aggregate = TRUE, file = NULL, years = NULL, # nolint
                        round = NULL, signif = NULL, supplementary = FALSE,
                        append = FALSE, warnNA = TRUE, na_warning = NULL, try = FALSE, # nolint
-                       regionmapping = NULL, writeArgs = NULL, ...) {
+                       regionmapping = NULL, writeArgs = NULL, temporalmapping = NULL,
+                       ..., outputStatistics = NULL) {
   argumentValues <- c(as.list(environment()), list(...))  # capture arguments for logging
 
   setWrapperActive("calcOutput")
@@ -121,15 +130,16 @@ calcOutput <- function(type, aggregate = TRUE, file = NULL, years = NULL, # noli
     warnNA <- na_warning
   }
 
-  if (!dir.exists(getConfig("cachefolder"))) {
-    dir.create(getConfig("cachefolder"), recursive = TRUE)
+  if (!is.null(regionmapping)) {
+    localConfig(regionmapping = regionmapping)
   }
 
-  if (!is.null(regionmapping)) localConfig(regionmapping = regionmapping)
-
   # check type input
-  if (!is.character(type)) stop("Invalid type (must be a character)!")
-  if (length(type) != 1) stop("Invalid type (must be a single character string)!")
+  if (!is.character(type)) {
+    stop("Invalid type (must be a character)!")
+  } else if (length(type) != 1) {
+    stop("Invalid type (must be a single character string)!")
+  }
 
   .checkData <- function(x, functionname, callString) {
     if (!is.list(x)) {
@@ -179,11 +189,17 @@ calcOutput <- function(type, aggregate = TRUE, file = NULL, years = NULL, # noli
         x$isocountries <- TRUE
       }
     }
-    if (!is.logical(x$isocountries)) stop("x$isocountries must be a logical!")
+    if (!is.logical(x$isocountries)) {
+      stop("x$isocountries must be a logical!")
+    }
     # read and check x$mixed_aggregation value which describes whether the data is in
     # mixed aggregation (weighted mean mixed with summation) is allowed or not
-    if (is.null(x$mixed_aggregation)) x$mixed_aggregation <- FALSE # nolint
-    if (!is.logical(x$mixed_aggregation)) stop("x$mixed_aggregation must be a logical!")
+    if (is.null(x$mixed_aggregation)) {
+      x$mixed_aggregation <- FALSE # nolint
+    }
+    if (!is.logical(x$mixed_aggregation)) {
+      stop("x$mixed_aggregation must be a logical!")
+    }
 
     # check that data is returned for ISO countries except if x$isocountries=FALSE
     if (x$isocountries) {
@@ -218,29 +234,31 @@ calcOutput <- function(type, aggregate = TRUE, file = NULL, years = NULL, # noli
            " (max = ", x$max, ")")
     }
 
-    # nolint start: undesirable_function_linter.
-    checkNameStructure <- function(x, structure, dim, class) {
-      if (class != "magpie" && !is.null(structure)) {
+    checkNameStructure <- function(x, struct, dim, class) {
+      if (class != "magpie" && !is.null(struct)) {
         stop("Structure checks cannot be used in combination with x$class!=\"magpie\"")
       }
-      if (!is.null(structure)) {
+      if (!is.null(struct)) {
         if (is.null(getItems(x, dim))) {
           vcat(0, paste("Missing names in dimension", dim, "!"))
-        } else if (!all(grepl(structure, getItems(x, dim)))) {
-          vcat(0, paste0("Invalid names (dim=", dim, ', structure=\"', structure, '\"): '),
-               paste(grep(structure, getItems(x, dim), value = TRUE, invert = TRUE), collapse = ", "))
+        } else if (!all(grepl(struct, getItems(x, dim)))) {
+          vcat(0, paste0("Invalid names (dim=", dim, ', structure=\"', struct, '\"): '),
+               paste(grep(struct, getItems(x, dim), value = TRUE, invert = TRUE), collapse = ", "))
         }
       }
     }
-    # nolint end
 
     checkNameStructure(x$x, x$structure.spatial, 1, x$class)
     checkNameStructure(x$x, x$structure.temporal, 2, x$class)
     checkNameStructure(x$x, x$structure.data, 3, x$class)
 
     if (x$class == "magpie") {
-      if (warnNA && anyNA(x$x)) vcat(0, "Data returned by ", functionname, " contains NAs")
-      if (any(is.infinite(x$x))) vcat(0, "Data returned by ", functionname, " contains infinite values")
+      if (warnNA && anyNA(x$x)) {
+        vcat(0, "Data returned by ", functionname, " contains NAs")
+      }
+      if (any(is.infinite(x$x))) {
+        vcat(0, "Data returned by ", functionname, " contains infinite values")
+      }
     }
     return(x)
   }
@@ -254,7 +272,6 @@ calcOutput <- function(type, aggregate = TRUE, file = NULL, years = NULL, # noli
     toolendmessage(startinfo, "-")
   })
 
-  if (!file.exists(getConfig("outputfolder"))) dir.create(getConfig("outputfolder"), recursive = TRUE)
   local_dir(getConfig("outputfolder"))
 
   functionname <- prepFunctionName(type = type, prefix = "calc", ignore = ifelse(is.null(years), "years", NA))
@@ -262,15 +279,18 @@ calcOutput <- function(type, aggregate = TRUE, file = NULL, years = NULL, # noli
   args <- c(extraArgs, list(...))
 
   x <- cacheGet(prefix = "calc", type = type, args = args)
+  cacheFileName <- attr(x, "id")
 
-  if (!is.null(x)) {
-    x <- try(.checkData(x, functionname, callString), silent = TRUE)
-    if ("try-error" %in% class(x)) {
+  if (!isTRUE(is.na(x))) {
+    x <- tryCatch({
+      .checkData(x, functionname, callString)
+    }, error = function(e) {
       vcat(2, " - cache file corrupt for ", functionname, show_prefix = FALSE)
-      x <- NULL
-    }
+      return(NA)
+    })
   }
-  if (is.null(x)) {
+
+  if (isTRUE(is.na(x))) {
     debugMode <- getConfig("debug")
     setWrapperActive("wrapperChecks")
     vcat(2, " - execute function ", functionname, show_prefix = FALSE)
@@ -285,16 +305,22 @@ calcOutput <- function(type, aggregate = TRUE, file = NULL, years = NULL, # noli
     }
     setWrapperInactive("wrapperChecks")
     x <- .checkData(x, functionname, callString)
-    cachePut(x, prefix = "calc", type = type, args = args)
+    cachePut(x, prefix = "calc", type = type, fname = cacheFileName, callString = callString)
   }
 
-  if (is.logical(x$putInPUC)) saveCache <- x$putInPUC
+  if (is.logical(x$putInPUC)) {
+    saveCache <- x$putInPUC
+  }
 
   if (saveCache) {
-    write(cacheName(prefix = "calc", type = type, args = args),
-          file = "pucFiles", append = TRUE)
+    write(cacheFileName, file = "pucFiles", append = TRUE)
   }
 
+  if (!is.null(outputStatistics)) {
+    .statisticsOutput(x$x,
+                      callString,
+                      outputStatistics)
+  }
 
   if (!is.null(years)) {
     if (x$class != "magpie") stop("years argument can only be used in combination with x$class=\"magpie\"!")
@@ -349,22 +375,63 @@ calcOutput <- function(type, aggregate = TRUE, file = NULL, years = NULL, # noli
     x$x <- toolOrderCells(x$x)
   }
 
+  if (!is.null(temporalmapping)) {
+
+    if (ndim(x$x, dim = 2) != 1)
+      stop("`temporalmapping` expects a magclass object with exactly one temporal sub-dimension")
+
+    if (!all(c("period", "year", "weight") %in% colnames(temporalmapping)))
+      stop("`temporalmapping` must have columns 'period', 'year', 'weight'")
+
+    if (!is.numeric(temporalmapping$weight))
+      stop("`temporalmapping` column 'weight' must be numeric")
+
+    if (is.numeric(temporalmapping$period))
+      temporalmapping$period <- paste0("y", temporalmapping$period)
+
+    if (is.numeric(temporalmapping$year))
+      temporalmapping$year <- paste0("y", temporalmapping$year)
+
+    if (!any(unique(temporalmapping$year) %in% getYears(x$x)))
+      stop("None of the years in `temporalmapping` found in data")
+
+    tmp <- paste(temporalmapping$period, temporalmapping$year, sep = "/")
+    if (any(duplicated(tmp))) {
+      tmp <- unique(tmp[duplicated(tmp)])
+      stop(paste0("Duplicate period/year combinations in `temporalmapping`: ", paste(tmp, collapse = ", ")))
+    }
+
+    temporalmapping <- temporalmapping[temporalmapping$year %in% getYears(x$x), ]
+
+    weight <- as.magpie(temporalmapping[, c("year", "weight")])
+
+    x$x <- toolAggregate(x$x, dim = 2, rel = temporalmapping,
+                         from = "year", to = "period", partrel = TRUE,
+                         weight = weight, wdim = 2, verbosity = 2)
+
+  }
+
   if (!is.null(years)) {
     if (length(years) == 1) getYears(x$x) <- NULL
   }
   if (!is.null(round)) {
-    if (x$class != "magpie") stop("rounding can only be used in combination with x$class=\"magpie\"!")
+    if (x$class != "magpie") {
+      stop("rounding can only be used in combination with x$class=\"magpie\"!")
+    }
     x$x <- round(x$x, round)
   }
   if (!is.null(signif)) {
-    if (x$class != "magpie")
-      stop("rounding can only be used in combination with x$class=\"magpie\"!")
+    if (x$class != "magpie") {
+      stop("rounding (signif) can only be used in combination with x$class=\"magpie\"!")
+    }
     x$x <- signif(x$x, signif)
   }
 
   if (x$class == "magpie") {
     getComment(x$x) <- extendedComment
-    x$x <- clean_magpie(x$x)
+    if (!isFALSE(x$clean_magpie)) {
+      x$x <- clean_magpie(x$x)
+    }
   } else {
     attr(x$x, "comment") <- extendedComment
   }
@@ -379,7 +446,7 @@ calcOutput <- function(type, aggregate = TRUE, file = NULL, years = NULL, # noli
 
   if (!is.null(file)) {
     if (x$class == "magpie") {
-      if (grepl(".mif", file) == TRUE) {
+      if (grepl("\\.mif", file) == TRUE) {
         if (!is.null(getYears(x$x))) {
           do.call(write.report, c(
             list(x$x, file = file.path(getConfig("outputfolder"), file), unit = x$unit, append = append),
@@ -408,6 +475,38 @@ calcOutput <- function(type, aggregate = TRUE, file = NULL, years = NULL, # noli
   }
 }
 
+.statisticsOutput <- function(data, callString, statistics = list()) {
+  if (!all(vapply(statistics, is.character, FUN.VALUE = logical(1)))) {
+    stop("Invalid option given for outputStatistics: ", statistics)
+  }
+  statistics <- unique(statistics)
+  for (nameOfStatistic in statistics) {
+    statisticValue <- list()
+    if (nameOfStatistic == "summary") {
+      statisticValue <- as.list(summary(data))
+      names(statisticValue) <- list("Min." = "min", "Max." = "max",
+                                    "1st Qu." = "firstQuantile", "Median" = "median",
+                                    "Mean" = "mean", "3rd Qu." = "thirdQuantile")[names(statisticValue)]
+    } else if (nameOfStatistic == "sum") {
+      statisticValue <- sum(data)
+    } else if (nameOfStatistic == "count") {
+      statisticValue <- length(data)
+    } else {
+      stop(paste0("Unknown statistics function ",
+                  nameOfStatistic,
+                  ". Valid options are 'summary', 'sum', and 'count'."))
+    }
+
+    vcat(1,
+         paste0("[statistics] ",
+                nameOfStatistic, " of ", callString, ": ",
+                paste0(as.character(statisticValue), collapse = ", ")), show_prefix = FALSE)
+    putMadratMessage("status",
+                     list("statistic" = nameOfStatistic, "type" = "statistic", "data" = statisticValue),
+                     fname = callString,
+                     add = TRUE)
+  }
+}
 
 .getMapping <- function(aggregate, type, x) { # nolint: cyclocomp_linter.
 
@@ -522,12 +621,12 @@ calcOutput <- function(type, aggregate = TRUE, file = NULL, years = NULL, # noli
   # 'regionmapping') also exist in further mappings (provided via 'extramappings') keep only the columns from
   # the first mapping
   if (length(relFitting) > 1) {
-    itemCol <- columnNameWithItems[relFitting]
+    itemCols <- columnNameWithItems[relFitting]
     tmp <- rel[[1]]
     for (i in 2:length(rel)) {
       # merge two mappings by their column that matched the data (see above; usually the ISO countries) and
       # append '--remove' to the names of columns in the second mapping that also exist in the first mapping.
-      tmp <- merge(tmp, rel[[i]], by.x = itemCol[[1]], by.y = itemCol[[i]], suffixes = c("", "--remove"))
+      tmp <- merge(tmp, rel[[i]], by.x = itemCols[[1]], by.y = itemCols[[i]], suffixes = c("", "--remove"))
       # find index of columns that will be removed from the merge result
       ignoredColumnsID <- grep("--remove", colnames(tmp))
       # list names of columns that will be removed
@@ -536,6 +635,8 @@ calcOutput <- function(type, aggregate = TRUE, file = NULL, years = NULL, # noli
            " as the column(s) already exist in another mapping.", sep = " ")
       # remove columns from the merge result tagged with '--remove'
       tmp <- tmp[, -ignoredColumnsID]
+      # reorder to ensure that original column order is preserved
+      tmp <- tmp[, c(names(rel[[1]]), setdiff(names(tmp), names(rel[[1]])))]
     }
     rel <- tmp
   }
