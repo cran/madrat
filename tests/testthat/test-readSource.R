@@ -48,24 +48,22 @@ test_that("readSource detects common problems", {
   expect_identical(nce(readSource("Test", convert = "onlycorrect")), clean_magpie(as.magpie(2)))
   expect_identical(nce(readSource("Test")), clean_magpie(new.magpie(getISOlist(), fill = 1)))
 
-  cache <- cacheName("convert", "Test")
-  a <- readRDS(cache)
+  cache <- cacheNames("convert", "Test")$write
+  a <- cacheRead(cache)
   getCells(a$x)[1] <- "BLA"
-  saveRDS(a, cache)
+  cacheWrite(a, cache)
   expect_message(readSource("Test"), "cache file corrupt")
 
   convertTest <- function(x) return(as.magpie(1))
   globalassign("convertTest")
 
-  skip_on_cran()
-  skip_if_offline("zenodo.org")
+  localMockedTauDownload()
   expect_error(readSource("Tau", subtype = "paper", convert = "WTF"),
                "'convert' argument must be set to one of: TRUE, 'onlycorrect', FALSE")
 })
 
 test_that("default readSource example works", {
-  skip_on_cran()
-  skip_if_offline("zenodo.org")
+  localMockedTauDownload()
   expect_silent(suppressMessages({
     a <- readSource("Tau", "paper")
   }))
@@ -73,8 +71,7 @@ test_that("default readSource example works", {
 })
 
 test_that("downloadSource works", {
-  skip_on_cran()
-  skip_if_offline("zenodo.org")
+  localMockedTauDownload()
   localConfig(verbosity = 2, .verbose = FALSE)
   expect_error(downloadSource("Tau", "paper"),
                paste('Source folder for source "Tau/paper" does already exist. Delete that folder or call',
@@ -103,7 +100,7 @@ test_that("forcecache works for readSource", {
   # ensure forced cache file is used even though sourcefolder does not exist
   unlink(file.path(getConfig("sourcefolder"), "Test2"), recursive = TRUE)
   localConfig(forcecache = TRUE)
-  saveRDS("secret", cacheName("read", "Test2"))
+  cacheWrite("secret", cacheNames("read", "Test2")$write)
   actual <- readSource("Test2")
   attributes(actual) <- NULL
   expect_identical(actual, "secret")

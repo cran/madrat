@@ -31,8 +31,7 @@ test_that("calcOutput will stop if unused arguments are provided", {
 })
 
 test_that("Malformed inputs are properly detected", {
-  skip_on_cran()
-  skip_if_offline("zenodo.org")
+  localMockedTauDownload()
   expect_error(localConfig(packages = "nonexistentpackage"),
                'Setting "packages" can only be set to installed packages')
   expect_error(calcOutput("TauTotal", aggregate = "wtf"),
@@ -110,8 +109,9 @@ test_that("Malformed calc outputs are properly detected", {
   expect_error(calcOutput("Bla14"), "Aggregation can only be used in combination with x\\$class=\"magpie\"")
 
   a <- calcOutput("Bla5", aggregate = FALSE)
-  writeLines("CorruptCache", cacheName("calc", "Bla5"))
-  expect_warning(b <- calcOutput("Bla5", aggregate = FALSE), "corrupt cache")
+  writeLines("CorruptCache", cacheNames("calc", "Bla5")$write)
+  expect_warning(b <- calcOutput("Bla5", aggregate = FALSE),
+                 "could not read cache file .*\\(.+\\)\\. Will recalculate")
   expect_identical(nc(a), nc(b))
   expect_identical(nc(b), nc(calcOutput("Bla5", aggregate = FALSE)))
 
@@ -122,20 +122,19 @@ test_that("Malformed calc outputs are properly detected", {
 })
 
 test_that("Calculation for tau example data set works", {
-  skip_on_cran()
-  skip_if_offline("zenodo.org")
+  localMockedTauDownload()
   sink(tempfile())
   require(magclass)
   localConfig(ignorecache = FALSE, forcecache = FALSE, verbosity = 2)
-  expectedResult <- new("magpie",
-                        .Data = structure(c(0.99, 0.83, 0.68, 1.47, 0.9, 0.64, 0.8, 0.97, 1.17, 0.89, 1.27, 1.25),
-                                          .Dim = c(12L, 1L, 1L),
-                                          .Dimnames = list(region = c("LAM", "OAS", "SSA", "EUR", "NEU", "MEA",
-                                                                      "REF", "CAZ", "CHA", "IND", "JPN", "USA"),
-                                                           year = NULL, data = NULL)))
   x <- calcOutput("TauTotal", source = "historical", years = 1995, round = 2, supplementary = TRUE)
   expect_true(is.list(x))
-  expect_equivalent(x$x, expectedResult)
+  expect_s4_class(x$x, "magpie")
+  expect_equal(nyears(x$x), 1)
+  # mocked tau is 1, so aggregating yields 1 in every region
+  # assert both the aggregation happened and the resulting values
+  expect_setequal(getItems(x$x, 1), c("LAM", "OAS", "SSA", "EUR", "NEU", "MEA",
+                                      "REF", "CAZ", "CHA", "IND", "JPN", "USA"))
+  expect_true(all(x$x == 1))
   expect_message(x <- readSource("Tau", "historical"), "loading cache")
   expect_error(x <- readSource("Tau", "wtf"), "Unknown subtype")
   expect_warning(calcOutput("TauTotal", source = "historical", years = 1800), "Some years are missing")
@@ -166,10 +165,10 @@ test_that("Standard workflow works", {
   fullTEST2 <- function(rev = 0, dev = "") {
     expectedOutput <- new("magpie",
                           .Data = structure(c(540, 490, 510, 331, 160, 210, 120, 50, 40, 10, 10, 10),
-                                            .Dim = c(12L, 1L, 1L),
-                                            .Dimnames = list(fake = c("LAM", "OAS", "SSA", "EUR", "NEU", "MEA", "REF",
-                                                                      "CAZ", "CHA", "IND", "JPN", "USA"),
-                                                             year = NULL, data = NULL)))
+                                            dim = c(12L, 1L, 1L),
+                                            dimnames = list(fake = c("LAM", "OAS", "SSA", "EUR", "NEU", "MEA", "REF",
+                                                                     "CAZ", "CHA", "IND", "JPN", "USA"),
+                                                            year = NULL, data = NULL)))
 
     expect_warning(co <- capture.output(a <- calcOutput("Test2", file = "test.mz")),
                    'Missing description for data set "Test2"')
@@ -280,31 +279,31 @@ test_that("Aggregation works", {
                "calcMalformedAggregation", "calcMalformedAggregation2")
 
   reg <- new("magpie", .Data = structure(c(54, 49, 51, 34, 16, 21, 12,
-                                           5, 4, 1, 1, 1), .Dim = c(12L, 1L, 1L),
-                                         .Dimnames = list(region = c("LAM", "OAS", "SSA", "EUR", "NEU",
-                                                                     "MEA", "REF", "CAZ", "CHA", "IND",
-                                                                     "JPN", "USA"),
-                                                          year = NULL, data = NULL)))
-  glo <- new("magpie", .Data = structure(249, .Dim = c(1L, 1L, 1L),
-                                         .Dimnames = list(region = "GLO", year = NULL, data = NULL)))
-  pan <- new("magpie", .Data = structure(249, .Dim = c(1L, 1L, 1L),
-                                         .Dimnames = list(region = "PANG", year = NULL, data = NULL)))
+                                           5, 4, 1, 1, 1), dim = c(12L, 1L, 1L),
+                                         dimnames = list(region = c("LAM", "OAS", "SSA", "EUR", "NEU",
+                                                                    "MEA", "REF", "CAZ", "CHA", "IND",
+                                                                    "JPN", "USA"),
+                                                         year = NULL, data = NULL)))
+  glo <- new("magpie", .Data = structure(249, dim = c(1L, 1L, 1L),
+                                         dimnames = list(region = "GLO", year = NULL, data = NULL)))
+  pan <- new("magpie", .Data = structure(249, dim = c(1L, 1L, 1L),
+                                         dimnames = list(region = "PANG", year = NULL, data = NULL)))
 
-  country2 <- new("magpie", .Data = structure(rep(8, 249), .Dim = c(249L, 1L, 1L),
-                                              .Dimnames = list(country = unname(getISOlist()),
-                                                               year = NULL, data = NULL)))
+  country2 <- new("magpie", .Data = structure(rep(8, 249), dim = c(249L, 1L, 1L),
+                                              dimnames = list(country = unname(getISOlist()),
+                                                              year = NULL, data = NULL)))
 
   reg2 <- new("magpie", .Data = structure(c(432, 392, 408, 272, 128, 168,
-                                            96, 40, 32, 8, 8, 8), .Dim = c(12L, 1L, 1L),
-                                          .Dimnames = list(region = c("LAM", "OAS", "SSA", "EUR", "NEU", "MEA",
-                                                                      "REF", "CAZ", "CHA", "IND", "JPN", "USA"),
-                                                           year = NULL, data = NULL)))
-  glo2 <- new("magpie", .Data = structure(1992, .Dim = c(1L, 1L, 1L),
-                                          .Dimnames = list(global = "GLO", year = NULL, data = NULL)))
+                                            96, 40, 32, 8, 8, 8), dim = c(12L, 1L, 1L),
+                                          dimnames = list(region = c("LAM", "OAS", "SSA", "EUR", "NEU", "MEA",
+                                                                     "REF", "CAZ", "CHA", "IND", "JPN", "USA"),
+                                                          year = NULL, data = NULL)))
+  glo2 <- new("magpie", .Data = structure(1992, dim = c(1L, 1L, 1L),
+                                          dimnames = list(global = "GLO", year = NULL, data = NULL)))
 
-  region1 <- new("magpie", .Data = structure(rep(24, 4), .Dim = c(4L, 1L, 1L),
-                                             .Dimnames = list(region1 = c("1", "2", "3", "4"),
-                                                              year = NULL, data = NULL)))
+  region1 <- new("magpie", .Data = structure(rep(24, 4), dim = c(4L, 1L, 1L),
+                                             dimnames = list(region1 = c("1", "2", "3", "4"),
+                                                             year = NULL, data = NULL)))
   expect_identical(nc(calcOutput("AggregationTest")), reg)
   expect_identical(nc(calcOutput("AggregationTest2")), clean_magpie(as.magpie(1)))
   expect_identical(nc(calcOutput("AggregationTest3")), reg2)
@@ -375,7 +374,7 @@ test_that("1on1 country mappings do not alter the data", {
     x <- x1 * x2
     # fill with random numbers and mix order to test whether this
     # affects the country-country mapping
-    x[, , ] <- unlist(randu)[seq_len(length(x))]
+    x[, , ] <- unlist(randu)[seq_along(x)]
     x <- x[order(x), , ]
     return(list(x = x,
                 weight = NULL,
@@ -401,9 +400,9 @@ test_that("Bilateral aggregation works", {
   globalassign("calcBilateral")
   aExp <- new("magpie",
               .Data = structure(c(161.215558601782, 176.61906116643, 171.777380952381),
-                                .Dim = c(3L, 1L, 1L),
-                                .Dimnames = list(region.region1 = c("LAM.LAM", "OAS.LAM", "SSA.LAM"),
-                                                 year = NULL, data = NULL)))
+                                dim = c(3L, 1L, 1L),
+                                dimnames = list(region.region1 = c("LAM.LAM", "OAS.LAM", "SSA.LAM"),
+                                                year = NULL, data = NULL)))
 
   a <- calcOutput("Bilateral")
   getComment(a) <- NULL
@@ -573,10 +572,10 @@ test_that("Data check works as expected", {
   expect_warning(calcOutput("MalformedStruct"), "Invalid names")
   expect_warning(calcOutput("MalformedStruct2"), "Missing names")
   expect_silent(suppressMessages(calcOutput("MatchingStruct")))
-  cache <- cacheName("calc", "MatchingStruct")
-  a <- readRDS(cache)
+  cache <- cacheNames("calc", "MatchingStruct")$write
+  a <- cacheRead(cache)
   getCells(a$x)[1] <- "BLA"
-  saveRDS(a, cache)
+  cacheWrite(a, cache)
   localConfig(verbosity = 2, .verbose = FALSE)
   expect_message(calcOutput("MatchingStruct"), "cache file corrupt")
   expect_warning(calcOutput("Infinite", aggregate = FALSE), "infinite values")

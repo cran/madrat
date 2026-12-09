@@ -26,6 +26,9 @@
 #' in which versions were used to create the puc file, download, install and
 #' load these packages and run the aggregation with them. Otherwise, the packages
 #' in the currently used environment are being used.
+#' @param rebuild Boolean deciding whether the collection should be recomputed even if a
+#' matching tgz file already exists. Existing tgz and puc files are then not used as a
+#' shortcut and are replaced by the newly created ones.
 #' @param ... (Optional) Settings that should be changed using \code{setConfig}
 #' (e.g. regionmapping). or arguments which should be forwarded to the corresponding
 #' fullXYZ function (Please make sure that argument names in full functions do not
@@ -56,7 +59,7 @@
 #' @importFrom withr with_dir with_tempdir local_tempdir
 #' @export
 retrieveData <- function(model, rev = 0, dev = "", cachetype = "def", puc = identical(dev, ""),
-                         strict = FALSE, renv = TRUE, ...) {
+                         strict = FALSE, renv = TRUE, rebuild = FALSE, ...) {
 
   argumentValues <- c(as.list(environment()), list(...)) # capture arguments for logging
 
@@ -78,19 +81,23 @@ retrieveData <- function(model, rev = 0, dev = "", cachetype = "def", puc = iden
   cfg <- .prepConfig(model, rev, dev, ...)
 
   outputfolder <- file.path(getConfig("outputfolder"), cfg$collectionName)
+  outdatedCollections <- character(0)
 
   if (getConfig("debug") != TRUE) {
 
     matchingCollections <- .match(getConfig("outputfolder"), "tgz", cfg$collectionName)
 
-    if (length(matchingCollections) > 0) {
+    if (rebuild) {
+      # Old collections will be removed after the new archive has been created successfully
+      outdatedCollections <- normalizePath(file.path(getConfig("outputfolder"), matchingCollections))
+    } else if (length(matchingCollections) > 0) {
       startinfo <- toolstartmessage(callString, 0)
       vcat(-2, " - data is already available and not calculated again.", fill = 300)
       toolendmessage(startinfo)
       return(invisible(file.path(getConfig("outputfolder"), matchingCollections)))
     }
 
-    if (puc) {
+    if (puc && !rebuild) {
       matchingPUCs <- .match(getConfig("pucfolder"), "puc", cfg$pucName)
 
       if (length(matchingPUCs) == 1) {
@@ -110,15 +117,8 @@ retrieveData <- function(model, rev = 0, dev = "", cachetype = "def", puc = iden
 
   .copyMappings(cfg$regionscode, outputfolder)
 
-  tryCatch({
-    saveRDS(list(package = attr(cfg$functionName, "package"),
-                 args = argumentValues[!(names(argumentValues) %in% c(names(cfg$setConfig), "renv"))],
-                 pucArguments = cfg$pucArguments, sessionInfo = sessionInfo()),
-            file.path(outputfolder, "config.rds"), version = 2)
-  },
-  error = function(error) {
-    warning("Creation of config.rds failed: ", error)
-  })
+  .writeConfigRds(outputfolder, cfg, argumentValues)
+
   localConfig(regionmapping = paste0(cfg$regionscode[1], ".csv"),
               outputfolder = outputfolder,
               diagnostics = TRUE)
@@ -158,6 +158,11 @@ retrieveData <- function(model, rev = 0, dev = "", cachetype = "def", puc = iden
     cfg$collectionName <- paste0(cfg$collectionName, "_", returnedValue$tag)
   }
 
+  if ("pucTag" %in% names(returnedValue)) {
+    cfg$pucName <- paste0(cfg$pucName, "_", returnedValue$pucTag)
+    .writeConfigRds(outputfolder, cfg, argumentValues) # refresh, pucName is final only now
+  }
+
   nWarn <- getOption("madratWarningsCounter")
   if (strict && nWarn > 0) {
     cfg$collectionName <- paste0("WARNINGS", nWarn, "_", cfg$collectionName)
@@ -174,38 +179,11 @@ retrieveData <- function(model, rev = 0, dev = "", cachetype = "def", puc = iden
     pucFiles <- file.path(outputfolder, "pucFiles")
     if (file.exists(pucFiles)) {
       vcat(2, " - list of files for puc identified", fill = 300, show_prefix = FALSE)
-      if ("pucTag" %in% names(returnedValue)) {
-        cfg$pucName <- paste0(cfg$pucName, "_", returnedValue$pucTag)
-      }
-      pucName <- paste0(cfg$pucName, ".puc")
-      pucPath <- file.path(getConfig("pucfolder"), pucName)
-      .withLockedPuc(pucName, function() {
-        if (!file.exists(pucPath)) {
-          cacheFiles <- readLines(pucFiles)
-          if (all(file.exists(cacheFiles))) {
-            vcat(1, " - create puc (", pucPath, ")", fill = 300, show_prefix = FALSE)
-            with_tempdir({
-              file.copy(cacheFiles, ".")
-              otherFiles <- c("config.rds", "diagnostics.log")
-              file.copy(file.path(outputfolder, otherFiles), ".")
-
-              .fillRenvCache(requiredPackages = attr(cfg$functionName, "package"))
-
-              missingFiles <- basename(cacheFiles)[!file.exists(basename(cacheFiles))]
-              if (length(missingFiles) == 0) {
-                # create the actual puc file: a tar gz archive containing config, diagnostics, renv.lock, and all
-                # required madrat cache files
-                .tarAndVerify(pucPath)
-              } else {
-                vcat(1, "puc file not created, some cache files are missing:\n",
-                     paste(missingFiles, collapse = "\n"))
-              }
-            }, tmpdir = madTempDir())
-          } else {
-            vcat(1, "puc file not created: could not find all relevant files.")
-          }
-        }
-      })
+      .createPuc(pucName = paste0(cfg$pucName, ".puc"),
+                 cacheFiles = readLines(pucFiles),
+                 extraFiles = file.path(outputfolder, c("config.rds", "diagnostics.log")),
+                 requiredPackages = attr(cfg$functionName, "package"),
+                 overwrite = rebuild)
     } else {
       vcat(1, "puc file not created: could not find list of files to be added.")
     }
@@ -221,6 +199,7 @@ retrieveData <- function(model, rev = 0, dev = "", cachetype = "def", puc = iden
     .tarAndVerify(tgzPath)
     tgzPath <- normalizePath(tgzPath, mustWork = TRUE)
   })
+  unlink(setdiff(outdatedCollections, tgzPath))
   unlink(outputfolder, recursive = TRUE)
   return(invisible(tgzPath))
 }
@@ -342,6 +321,66 @@ retrieveData <- function(model, rev = 0, dev = "", cachetype = "def", puc = iden
   }
 }
 
+.writeConfigRds <- function(outputfolder, cfg, args) {
+  tryCatch({
+    saveRDS(list(package = attr(cfg$functionName, "package"),
+                 args = args[!(names(args) %in% c(names(cfg$setConfig), "renv", "rebuild"))],
+                 pucArguments = cfg$pucArguments, pucName = cfg$pucName, sessionInfo = sessionInfo()),
+            file.path(outputfolder, "config.rds"), version = 2)
+  },
+  error = function(error) {
+    warning("Creation of config.rds failed: ", error)
+  })
+}
+
+#' .createPuc
+#' Never raises for missing files, only logs; returns the path of the puc (new or already
+#' existing) or NULL if none exists afterwards.
+#' @param pucName File name including the .puc extension.
+#' @param extraFiles Absolute paths of additional files to bundle, missing ones are skipped.
+#' @param overwrite Whether an existing puc should be replaced.
+#' @noRd
+.createPuc <- function(pucName, cacheFiles, extraFiles, requiredPackages, overwrite = FALSE) {
+  pucPath <- file.path(getConfig("pucfolder"), pucName)
+  .withLockedPuc(pucName, function() {
+    if (file.exists(pucPath)) {
+      if (!overwrite) {
+        vcat(1, " - puc file already exists, keeping the existing one", fill = 300, show_prefix = FALSE)
+        return(invisible(NULL))
+      }
+      vcat(1, " - replacing existing puc file", fill = 300, show_prefix = FALSE)
+      unlink(pucPath)
+    }
+    missingCacheFiles <- cacheFiles[!file.exists(cacheFiles)]
+    if (length(missingCacheFiles) > 0) {
+      vcat(1, "puc file not created: could not find all relevant files:\n",
+           paste(missingCacheFiles, collapse = "\n"))
+      return(invisible(NULL))
+    }
+
+    vcat(1, " - create puc (", pucPath, ")", fill = 300, show_prefix = FALSE)
+    with_tempdir({
+      # puc files always contain rds cache files so that they can be used on any
+      # machine, independent of its cacheformat setting and installed packages
+      pucCacheFiles <- .cacheFilesToRds(cacheFiles)
+      file.copy(Filter(file.exists, extraFiles), ".")
+
+      .fillRenvCache(requiredPackages = requiredPackages)
+
+      missingFiles <- pucCacheFiles[!file.exists(pucCacheFiles)]
+      if (length(missingFiles) == 0) {
+        # create the actual puc file: a tar gz archive containing config, diagnostics, renv.lock, and all
+        # required madrat cache files
+        .tarAndVerify(pucPath)
+      } else {
+        vcat(1, "puc file not created, some cache files are missing:\n",
+             paste(missingFiles, collapse = "\n"))
+      }
+    }, tmpdir = madTempDir())
+  })
+  return(invisible(if (file.exists(pucPath)) pucPath else NULL))
+}
+
 .fillRenvCache <- function(requiredPackages) {
   # make sure requiredPackages and all dependencies are available in the renv cache
 
@@ -380,6 +419,28 @@ retrieveData <- function(model, rev = 0, dev = "", cachetype = "def", puc = iden
   return(invisible(NULL))
 }
 
+#' .cacheFilesToRds
+#' Copies the given cache files into the current working directory, converting everything
+#' which is not already rds. Conversion failures are reported but do not raise an error, so
+#' that a lengthy data processing is never aborted by a problem with the puc file.
+#' @param cacheFiles Paths of the cache files to be put into a puc file.
+#' @return The file names as they should now exist in the current working directory.
+#' @importFrom tools file_path_sans_ext
+#' @noRd
+.cacheFilesToRds <- function(cacheFiles) {
+  return(vapply(cacheFiles, FUN.VALUE = character(1), USE.NAMES = FALSE, FUN = function(cacheFile) {
+    # cache file names never contain a dot besides the extension
+    target <- paste0(file_path_sans_ext(basename(cacheFile)), ".rds")
+    tryCatch({
+      cacheToRds(cacheFile, target)
+    }, error = function(e) {
+      vcat(0, " - could not convert cache file ", basename(cacheFile), " to rds: ", e$message,
+           fill = 300, show_prefix = FALSE)
+    })
+    return(target)
+  }))
+}
+
 #' .tarAndVerify
 #' Creates a tgz archive from the current working directory and does basic verification.
 #' @param tgzPath The file path for the resulting archive
@@ -400,19 +461,24 @@ retrieveData <- function(model, rev = 0, dev = "", cachetype = "def", puc = iden
   return(returnCode)
 }
 
+.pucLockPath <- function(pucName) {
+  # Ensure .locks folder exists
+  lockFileFolder <- file.path(getConfig("pucfolder"), ".locks")
+  if (!dir.exists(lockFileFolder)) {
+    # showWarnings = FALSE as a concurrent process may have created the folder in the meantime
+    dir.create(lockFileFolder, showWarnings = FALSE)
+  }
+
+  return(file.path(lockFileFolder, paste0(pucName, ".lock")))
+}
+
 .withLockedPuc <- function(pucName, fn) {
   # This could be improved by using separate locks for read and
   # write access to not block simultaneous reads. This would
   # however significantly increase the complexity of this mechanism.
 
-  # Ensure .locks folder exists
-  lockFileFolder <- file.path(getConfig("pucfolder"), ".locks")
-  if (!dir.exists(lockFileFolder)) {
-    dir.create(lockFileFolder)
-  }
-
   # Get the lock
-  lockFilePath <- file.path(getConfig("pucfolder"), ".locks", paste0(pucName, ".lock"))
+  lockFilePath <- .pucLockPath(pucName)
   lock <- filelock::lock(lockFilePath, timeout = 6 * 60 * 60 * 1000) # Wait for 6h
   if (is.null(lock)) {
     # This should really not happen, as the Inf timeout should

@@ -5,6 +5,16 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 library(madrat, quietly = TRUE)
 getConfig("cachefolder", verbose = FALSE)
 
+## ----echo = TRUE, eval=FALSE--------------------------------------------------
+# setConfig(cacheformat = "qs2")
+
+## ----echo = TRUE, eval=FALSE--------------------------------------------------
+# qs2::qopt("nthreads", 4)
+# qs2::qopt("compress_level", 3)
+
+## ----echo = TRUE, eval=FALSE--------------------------------------------------
+# registerCacheFormat("qs", write = qs::qsave, read = qs::qread)
+
 ## ----echo = TRUE, eval=TRUE---------------------------------------------------
 getDependencies("calcTauTotal", packages = "madrat")
 

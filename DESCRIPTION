@@ -1,8 +1,8 @@
 Type: Package
 Package: madrat
 Title: May All Data be Reproducible and Transparent (MADRaT) *
-Version: 3.37.1
-Date: 2026-07-01
+Version: 3.46.1
+Date: 2026-12-08
 Authors@R: c(
     person("Jan Philipp", "Dietrich", , "dietrich@pik-potsdam.de", role = c("aut", "cre"),
            comment = c(affiliation = "Potsdam Institute for Climate Impact Research", ORCID = "0000-0002-4309-6431")),
@@ -42,15 +42,15 @@ BugReports: https://github.com/pik-piam/madrat/issues
 Depends: magclass (>= 7.2.0), R (>= 2.10.0)
 Imports: callr, digest, filelock (>= 1.0.3), igraph (>= 2.1.1), Matrix,
         methods, pkgload, renv, stringi, tools, utils, withr, yaml
-Suggests: covr, ggplot2, graphics, grDevices, knitr, rmarkdown, terra,
-        testthat, tibble
+Suggests: covr, ggplot2, graphics, grDevices, knitr, qs2, rmarkdown,
+        terra, testthat, tibble
 VignetteBuilder: knitr
 Config/Keywords: tool
 Encoding: UTF-8
 Config/Needs/website: tidyverse/tidytemplate
-Config/roxygen2/version: 8.0.0
+Config/roxygen2/version: 8.1.1
 NeedsCompilation: no
-Packaged: 2026-07-01 13:47:22 UTC; patrickr
+Packaged: 2026-12-09 12:02:40 UTC; patrickr
 Author: Jan Philipp Dietrich [aut, cre] (affiliation: Potsdam Institute for
     Climate Impact Research, ORCID:
     <https://orcid.org/0000-0002-4309-6431>),
@@ -76,4 +76,4 @@ Author: Jan Philipp Dietrich [aut, cre] (affiliation: Potsdam Institute for
     Research, ORCID: <https://orcid.org/0000-0001-9454-8381>)
 Maintainer: Jan Philipp Dietrich <dietrich@pik-potsdam.de>
 Repository: CRAN
-Date/Publication: 2026-07-02 07:20:02 UTC
+Date/Publication: 2026-12-09 12:30:02 UTC

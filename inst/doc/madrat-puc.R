@@ -6,6 +6,9 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 # retrieveData("EXAMPLE", rev = 42, puc = TRUE, extra = "Extra Argument")
 
 ## ----echo = TRUE, eval=FALSE--------------------------------------------------
+# pucCreate("rev42_h12_5c275ce3_example.tgz")
+
+## ----echo = TRUE, eval=FALSE--------------------------------------------------
 # calcExample <- function() {
 #   return(list(x = data,
 #               putInPUC = FALSE))
